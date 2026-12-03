@@ -1676,6 +1676,186 @@ if (currentRole === "student") {
     return learnPageHTML;
   }
 
+  // Render the existing subject selection page.
+  function kisRenderLessonsPage() {
+    lessonsPageHTML = `
+      <section class="app-page" data-kis-page="lessons">
+
+        <button class="back-button" id="kis-back">
+          <i class="fa-solid fa-arrow-left"></i>
+          Back
+        </button>
+
+        <div class="page-heading">
+          <h2>Lessons</h2>
+          <p>Explore lessons by subject.</p>
+        </div>
+
+        <div class="page-group">
+          <h3>Subject Categories</h3>
+
+          <div class="feature-grid">
+            ${kisSubjects.map(subject => `
+              <button class="feature-card"
+                data-subject="${subject.id}">
+
+                <span class="feature-icon">
+                  <i class="${subject.icon}"></i>
+                </span>
+
+                <h4>${subject.name}</h4>
+                <p>${subject.description}</p>
+
+                <span class="kis-badge kis-badge--success kis-badge--small kis-badge--pill">
+                  AVAILABLE
+                </span>
+
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </section>
+    `;
+
+    return lessonsPageHTML;
+  }
+
+  const KIS_PUBLISHED_QUIZ_LIST_CACHE =
+    "kisPublishedQuizList_v1";
+
+  let kisPublishedQuizList = [];
+
+  function kisRenderQuizzesPage() {
+    const quizzes = kisPublishedQuizList.filter(quiz =>
+      quiz &&
+      quiz.status === "published" &&
+      quiz.lessonId != null &&
+      typeof quiz.lessonSource === "string"
+    );
+
+    return `
+      <section class="app-page" data-kis-page="quizzes">
+
+        <button class="back-button" id="kis-back">
+          <i class="fa-solid fa-arrow-left"></i>
+          Back
+        </button>
+
+        <div class="page-heading">
+          <h2>Quizzes</h2>
+          <p>Choose a published quiz to test your understanding.</p>
+        </div>
+
+        <div class="feature-grid">
+          ${quizzes.map(quiz => `
+            <article class="feature-card">
+              <span class="feature-icon">
+                <i class="fa-solid fa-clipboard-list"></i>
+              </span>
+
+              <h4>${kisCalendarEscape(quiz.lessonTitle || "Untitled Quiz")}</h4>
+              <p>${kisCalendarEscape(quiz.subject || "KIS Lesson")}</p>
+
+              <button type="button"
+                class="kis-button"
+                data-kis-quiz-start="${kisCalendarEscape(quiz.lessonId)}"
+                data-kis-quiz-source="${kisCalendarEscape(quiz.lessonSource)}">
+                Start Quiz
+              </button>
+            </article>
+          `).join("")}
+        </div>
+
+        ${quizzes.length === 0 ? `
+          <p class="empty-state">
+            No published quizzes are available yet.
+          </p>
+        ` : ""}
+
+        <div id="kis-quiz-area"></div>
+      </section>
+    `;
+  }
+
+  async function kisLoadStudentPublishedQuizzes() {
+    try {
+      const saved = localStorage.getItem(
+        KIS_PUBLISHED_QUIZ_LIST_CACHE
+      );
+
+      if (saved) {
+        const parsed = JSON.parse(saved);
+
+        if (Array.isArray(parsed)) {
+          kisPublishedQuizList = parsed.filter(quiz =>
+            quiz &&
+            quiz.status === "published" &&
+            quiz.lessonId != null &&
+            typeof quiz.lessonSource === "string"
+          );
+        }
+      }
+    } catch (error) {
+      console.warn("KIS quiz list cache could not be read:", error);
+    }
+
+    const renderCurrentPage = () => {
+      const page = document.querySelector(
+        '[data-kis-page="quizzes"]'
+      );
+
+      if (page) {
+        page.outerHTML = kisRenderQuizzesPage();
+      }
+    };
+
+    renderCurrentPage();
+
+    if (!window.kisDb || !navigator.onLine) {
+      return;
+    }
+
+    try {
+      const snapshot = await window.kisDb
+        .collection("quizzes")
+        .where("status", "==", "published")
+        .get();
+
+      const publishedQuizzes = snapshot.docs.map(doc => {
+        const data = doc.data();
+
+        return {
+          id: doc.id,
+          lessonId: data.lessonId,
+          lessonSource: data.lessonSource,
+          lessonTitle: data.lessonTitle,
+          subject: data.subject,
+          status: data.status
+        };
+      }).filter(quiz =>
+        quiz.status === "published" &&
+        quiz.lessonId != null &&
+        typeof quiz.lessonSource === "string"
+      );
+
+      kisPublishedQuizList = publishedQuizzes;
+
+      try {
+        localStorage.setItem(
+          KIS_PUBLISHED_QUIZ_LIST_CACHE,
+          JSON.stringify(publishedQuizzes)
+        );
+      } catch (error) {
+        console.warn("KIS quiz list cache could not be saved:", error);
+      }
+
+      renderCurrentPage();
+
+    } catch (error) {
+      console.warn("KIS published quizzes could not be refreshed:", error);
+    }
+  }
+
   // Bottom navigation
   navItems.forEach(item => {
 
@@ -1717,7 +1897,15 @@ if (currentRole === "student") {
 
       const pageName = routes[navLabel];
 
-      if (pageName && (pages[pageName] || pageName === "Home" || pageName === "Profile")) {
+      if (
+        pageName &&
+        (
+          pages[pageName] ||
+          pageName === "Home" ||
+          pageName === "Profile" ||
+          pageName === "Learn"
+        )
+      ) {
         showPage(pageName);
       }
 
@@ -2047,8 +2235,42 @@ ${window.renderKisQuizButton(
 
 });
 
+  // Handle actions inside the Student Learn hub.
+  main.addEventListener("click", event => {
+    const learnCard = event.target.closest("[data-learn-action]");
+    if (!learnCard) return;
+
+    const action = learnCard.dataset.learnAction;
+
+    if (action !== "lessons" && action !== "quizzes") return;
+
+    pageContainer.hidden = false;
+
+    homeSections.forEach(section => {
+      section.hidden = true;
+    });
+
+    pageContainer.innerHTML = action === "lessons"
+      ? kisRenderLessonsPage()
+      : kisRenderQuizzesPage();
+
+    if (action === "quizzes") {
+      kisLoadStudentPublishedQuizzes();
+    }
+
+    navItems.forEach(item => {
+      const label = item.querySelector("span")?.textContent.trim();
+      item.classList.toggle("active", label === "Learn");
+    });
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
   // Dashboard and feature cards
   main.addEventListener("click", event => {
+
+    const learnCard = event.target.closest("[data-learn-action]");
+    if (learnCard) return;
 
     const card = event.target.closest(
       ".dashboard-card, .information-card, .feature-card"
@@ -3300,9 +3522,12 @@ main.addEventListener("click", event => {
 
     window.scrollTo({ top: 0, behavior: "smooth" });
 
-  } else if (currentHeading === "Lessons") {
+  } else if (
+    currentHeading === "Lessons" ||
+    currentHeading === "Quizzes"
+  ) {
 
-    showPage("Home");
+    showPage("Learn");
 
   } else {
 
@@ -3475,8 +3700,81 @@ main.addEventListener("input", event => {
 
   };
 
-  // Initial screen
-  showPage("Home");
+  // Restore an authenticated Campus session after app startup.
+  let kisSessionRestoreAttempt = 0;
+
+  async function kisRestoreCampusSession(user, attempt) {
+    if (!user) {
+      window.kisCampusUser = null;
+      showPage("Account");
+      return;
+    }
+
+    try {
+      const profileDoc = await kisDb
+        .collection("users")
+        .doc(user.uid)
+        .get();
+
+      if (attempt !== kisSessionRestoreAttempt) return;
+
+      if (!profileDoc.exists) {
+        window.kisCampusUser = null;
+        showPage("Account");
+        return;
+      }
+
+      const profile = profileDoc.data();
+
+      if (
+        profile.status !== "approved" ||
+        !["student", "parent", "teacher"].includes(profile.role)
+      ) {
+        window.kisCampusUser = null;
+        showPage("Account");
+        return;
+      }
+
+      const restoredProfile = {
+        uid: user.uid,
+        role: profile.role,
+        status: profile.status,
+        fullName: profile.fullName || "",
+        email: user.email || profile.email || ""
+      };
+
+      if (profile.role === "student") {
+        restoredProfile.studentNumber = profile.studentNumber || "";
+        restoredProfile.gradeSection = profile.gradeSection || "";
+      }
+
+      if (profile.role === "teacher") {
+        restoredProfile.teachingRole = profile.teachingRole || "";
+        restoredProfile.advisoryGradeSection =
+          profile.teachingRole === "Adviser"
+            ? profile.advisoryGradeSection || ""
+            : "";
+      }
+
+      window.kisCampusUser = restoredProfile;
+      showPage("Home");
+
+    } catch (error) {
+      if (attempt !== kisSessionRestoreAttempt) return;
+
+      console.error("Campus session restoration failed:", error);
+      window.kisCampusUser = null;
+      showPage("Account");
+    }
+  }
+
+  // Start at the account screen until Firebase checks the session.
+  showPage("Account");
+
+  kisAuth.onAuthStateChanged(user => {
+    const attempt = ++kisSessionRestoreAttempt;
+    void kisRestoreCampusSession(user, attempt);
+  });
 
   console.log("KIS navigation initialized successfully!");
 

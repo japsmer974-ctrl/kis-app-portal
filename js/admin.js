@@ -4178,3 +4178,323 @@ function kisFilterUserManagementDirectory() {
   });
 }
 
+
+// =========================================
+// KIS - ADMIN USER PROFILE VIEWER
+// =========================================
+
+function kisViewUserProfile(userId) {
+  if (!kisIsAdmin()) {
+    kisRenderAdminLogin();
+    return;
+  }
+
+  const main = document.querySelector("#kis-page-container");
+  if (!main) return;
+
+  const user = window.kisAdminUserDirectory.find(
+    account => account.id === userId
+  );
+
+  if (!user) {
+    alert("User profile not found. Please reload the user directory.");
+    return;
+  }
+
+  const escape = kisCalendarAdminEscape;
+
+  let identifier = "Not provided";
+
+  if (user.role === "student" && user.studentNumber) {
+    const number = String(user.studentNumber);
+    identifier = "••••••••" + number.slice(-4);
+  } else if (user.role === "teacher" && user.teacherNumber) {
+    const number = String(user.teacherNumber);
+    identifier = "••••" + number.slice(-4);
+  }
+
+  let registrationDate = "Not available";
+
+  if (user.createdAt && typeof user.createdAt.toDate === "function") {
+    registrationDate = user.createdAt.toDate().toLocaleString("en-PH");
+  }
+
+  const profileFields = [
+    ["Full Name", user.fullName],
+    ["Email", user.email],
+    ["Role", user.role],
+    ["Account Status", user.status],
+    ["Account Number", identifier],
+    ["Registration Date", registrationDate]
+  ];
+
+  if (user.role === "student") {
+    profileFields.push(["Grade & Section", user.gradeSection]);
+  }
+
+  if (user.role === "teacher") {
+    profileFields.push(["Teaching Role", user.teachingRole]);
+    profileFields.push([
+      "Advisory Grade & Section",
+      user.advisoryGradeSection
+    ]);
+  }
+
+  main.innerHTML = `
+    <section class="admin-manager">
+
+      <h2>User Profile</h2>
+      <p>Account information and registration details.</p>
+
+      <button
+        type="button"
+        id="kis-back-to-all-users"
+        class="back-button">
+        Back to All Users
+      </button>
+
+      <button
+        type="button"
+        id="kis-edit-user-profile">
+        Edit Profile
+      </button>
+
+      <div class="admin-dashboard-card">
+        <h3>${escape(user.fullName || "Name unavailable")}</h3>
+
+        ${profileFields.map(([label, value]) => `
+          <p>
+            <strong>${escape(label)}:</strong>
+            ${escape(value || "Not provided")}
+          </p>
+        `).join("")}
+
+      </div>
+
+    </section>
+  `;
+
+  document.querySelector("#kis-back-to-all-users")
+    .addEventListener("click", kisRenderUserManagement);
+
+  document.querySelector("#kis-edit-user-profile")
+    .addEventListener("click", () => kisEditUserProfile(userId));
+}
+
+// =========================================
+// KIS - ADMIN EDIT USER PROFILE
+// =========================================
+
+function kisEditUserProfile(userId) {
+  if (!kisIsAdmin()) {
+    kisRenderAdminLogin();
+    return;
+  }
+
+  const main = document.querySelector("#kis-page-container");
+  const user = window.kisAdminUserDirectory.find(
+    account => account.id === userId
+  );
+
+  if (!main || !user) {
+    alert("User profile not found.");
+    return;
+  }
+
+  const escape = kisCalendarAdminEscape;
+
+  const sections = [
+    "Grade 7 - Amethyst",
+    "Grade 8 - Archimedes",
+    "Grade 9 - Anthurium",
+    "Grade 10 - Aristotle"
+  ];
+
+  const sectionOptions = sections.map(section => `
+    <option value="${escape(section)}"
+      ${user.gradeSection === section ? "selected" : ""}>
+      ${escape(section)}
+    </option>
+  `).join("");
+
+  const isTeacher = user.role === "teacher";
+  const isStudent = user.role === "student";
+
+  main.innerHTML = `
+    <section class="admin-manager">
+      <h2>Edit User Profile</h2>
+      <p>Update permitted profile information.</p>
+
+      <button type="button" id="kis-cancel-edit-profile"
+        class="back-button">
+        Cancel
+      </button>
+
+      <form id="kis-edit-user-form" class="admin-form">
+
+        <label for="kis-edit-full-name">Full Name</label>
+        <input
+          id="kis-edit-full-name"
+          type="text"
+          maxlength="100"
+          value="${escape(user.fullName || "")}"
+          required>
+
+        ${isStudent ? `
+          <label for="kis-edit-section">Grade & Section</label>
+          <select id="kis-edit-section" required>
+            ${sectionOptions}
+          </select>
+        ` : ""}
+
+        ${isTeacher ? `
+          <label for="kis-edit-teaching-role">Teaching Role</label>
+          <select id="kis-edit-teaching-role" required>
+            <option value="Adviser"
+              ${user.teachingRole === "Adviser" ? "selected" : ""}>
+              Adviser
+            </option>
+            <option value="Not an Adviser"
+              ${user.teachingRole === "Not an Adviser" ? "selected" : ""}>
+              Not an Adviser
+            </option>
+          </select>
+
+          <div id="kis-edit-advisory-container">
+            <label for="kis-edit-advisory-section">
+              Advisory Grade & Section
+            </label>
+            <select id="kis-edit-advisory-section">
+              ${sections.map(section => `
+                <option value="${escape(section)}"
+                  ${user.advisoryGradeSection === section ? "selected" : ""}>
+                  ${escape(section)}
+                </option>
+              `).join("")}
+            </select>
+          </div>
+        ` : ""}
+
+        <button type="submit" id="kis-save-user-profile">
+          Save Changes
+        </button>
+
+        <p id="kis-edit-profile-message" role="status"></p>
+      </form>
+    </section>
+  `;
+
+  document.querySelector("#kis-cancel-edit-profile")
+    .addEventListener("click", () => kisViewUserProfile(userId));
+
+  const form = document.querySelector("#kis-edit-user-form");
+  const message = document.querySelector("#kis-edit-profile-message");
+  const saveButton = document.querySelector("#kis-save-user-profile");
+
+  if (isTeacher) {
+    const roleSelect = document.querySelector("#kis-edit-teaching-role");
+    const advisoryContainer = document.querySelector(
+      "#kis-edit-advisory-container"
+    );
+
+    const updateAdvisoryVisibility = () => {
+      advisoryContainer.hidden = roleSelect.value !== "Adviser";
+    };
+
+    roleSelect.addEventListener("change", updateAdvisoryVisibility);
+    updateAdvisoryVisibility();
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    if (!kisIsAdmin()) {
+      kisRenderAdminLogin();
+      return;
+    }
+
+    const fullName = document.querySelector(
+      "#kis-edit-full-name"
+    ).value.trim();
+
+    if (fullName.length < 2 || fullName.length > 100) {
+      message.textContent = "Name must contain 2 to 100 characters.";
+      return;
+    }
+
+    const updates = {
+      fullName,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    if (isStudent) {
+      const gradeSection = document.querySelector(
+        "#kis-edit-section"
+      ).value;
+
+      if (!sections.includes(gradeSection)) {
+        message.textContent = "Please select a valid school section.";
+        return;
+      }
+
+      updates.gradeSection = gradeSection;
+    }
+
+    if (isTeacher) {
+      const teachingRole = document.querySelector(
+        "#kis-edit-teaching-role"
+      ).value;
+
+      if (!["Adviser", "Not an Adviser"].includes(teachingRole)) {
+        message.textContent = "Please select a valid teaching role.";
+        return;
+      }
+
+      updates.teachingRole = teachingRole;
+
+      if (teachingRole === "Adviser") {
+        const advisoryGradeSection = document.querySelector(
+          "#kis-edit-advisory-section"
+        ).value;
+
+        if (!sections.includes(advisoryGradeSection)) {
+          message.textContent = "Please select a valid advisory section.";
+          return;
+        }
+
+        updates.advisoryGradeSection = advisoryGradeSection;
+      } else {
+        updates.advisoryGradeSection =
+          firebase.firestore.FieldValue.delete();
+      }
+    }
+
+    saveButton.disabled = true;
+    message.textContent = "Saving profile changes...";
+
+    try {
+      await kisDb.collection("users").doc(userId).update(updates);
+
+      Object.assign(user, {
+        fullName,
+        ...(isStudent ? { gradeSection: updates.gradeSection } : {}),
+        ...(isTeacher ? {
+          teachingRole: updates.teachingRole,
+          advisoryGradeSection:
+            updates.teachingRole === "Adviser"
+              ? updates.advisoryGradeSection
+              : undefined
+        } : {})
+      });
+
+      alert("User profile updated successfully.");
+      kisViewUserProfile(userId);
+
+    } catch (error) {
+      console.error("KIS profile update failed:", error);
+      message.textContent =
+        "Unable to save changes. Check Firebase permissions and try again.";
+      saveButton.disabled = false;
+    }
+  });
+}
